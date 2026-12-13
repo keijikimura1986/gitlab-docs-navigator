@@ -156,9 +156,18 @@
           cursor += 2;
           continue;
         }
-        if (/\s/.test(char)) {
-          if (depth > 0) return null;
-          break;
+        if (/[\r\n]/.test(char)) return null;
+        if (depth === 0 && /[\t ]/.test(char)) {
+          const destinationEnd = cursor;
+          while (cursor < limit && /[\t ]/.test(source[cursor])) cursor += 1;
+          const title = parseTitle(source, cursor);
+          let end = title ? title.end : cursor;
+          while (end < limit && /[\t ]/.test(source[end])) end += 1;
+          if (end < limit && source[end] === ")") {
+            destination = source.slice(destinationStart, destinationEnd);
+            return completedLink(source, start, labelEnd, image, destination, title?.title ?? "", end + 1);
+          }
+          continue;
         }
         if (char === "(") {
           depth += 1;

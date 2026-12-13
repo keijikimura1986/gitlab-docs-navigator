@@ -110,3 +110,11 @@ test("does not create links inside inline code", () => {
     { type: "code", value: "code ` https://example.com" }
   ]);
 });
+
+test("parses literal spaces and circled digits in link destinations", () => {
+  assert.deepEqual(compact('[手順](guide/① Setup (draft copy).md "Guide")'), [
+    { type: "link", label: "手順", destination: "guide/① Setup (draft copy).md", title: "Guide" }
+  ]);
+  assert.equal(compact("[手順](guide/①%20Setup.md#①-setup)")[0].destination, "guide/①%20Setup.md#①-setup");
+  assert.equal(compact("[手順](guide/① Setup.md   )")[0].destination, "guide/① Setup.md");
+});
