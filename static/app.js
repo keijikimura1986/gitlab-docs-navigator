@@ -11,7 +11,7 @@ const views = ["#welcome", "#searchView", "#docView"];
 const SIDEBAR_DEFAULT_WIDTH = 292;
 const SIDEBAR_MIN_WIDTH = 220;
 const SIDEBAR_MAX_WIDTH = 520;
-const RENDERER_CACHE_VERSION = "3";
+const RENDERER_CACHE_VERSION = "4";
 const projectNameCollator = new Intl.Collator("ja", { numeric: true });
 
 function setSidebarWidth(width, persist = true) {
@@ -112,6 +112,14 @@ function localFileUrl(path) {
 
 function decodeUrlComponent(value) {
   try { return decodeURIComponent(value); } catch { return value; }
+}
+
+function sharedWindowsPath(href) {
+  if (!/^file:\/\//i.test(href)) return "";
+  const file = new URL(href);
+  const parts = file.pathname.slice(1).split("/").map(decodeUrlComponent);
+  if (!file.hostname || !parts[0]) return "";
+  return ["", "", file.hostname, ...parts].join("\\");
 }
 
 function resolveLink(url, doc) {
@@ -219,7 +227,11 @@ function inlineMarkdown(value, doc) {
     const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
     const targetAttr = resolved.external ? ' target="_blank" rel="noopener noreferrer"' : "";
     const docAttr = resolved.docId ? ` data-doc-id="${escapeHtml(resolved.docId)}"` : "";
-    return `<a href="${escapeHtml(resolved.href)}"${titleAttr}${targetAttr}${docAttr}>${escapeHtml(label)}</a>`;
+    const sharedPath = sharedWindowsPath(resolved.href);
+    const copyButton = sharedPath
+      ? ` <button type="button" class="copy-share-path" data-share-path="${escapeHtml(sharedPath)}">共有パスをコピー</button>`
+      : "";
+    return `<a href="${escapeHtml(resolved.href)}"${titleAttr}${targetAttr}${docAttr}>${escapeHtml(label)}</a>${copyButton}`;
   };
   let text = DocsMarkdownLinks.parseInlineLinks(value).map((node) => {
     if (node.type === "text") return node.value;
@@ -560,7 +572,41 @@ document.addEventListener("keydown", (event) => {
   }
   if (event.key === "Escape") { $("#searchInput").blur(); closeMenu(); }
 });
+async function copySharedPath(button) {
+  const path = button.dataset.sharePath;
+  try {
+    await navigator.clipboard.writeText(path);
+  } catch {
+    // The clipboard API can be unavailable on an HTTP intranet page.
+    const field = document.createElement("textarea");
+    field.value = path;
+    field.readOnly = true;
+    field.style.cssText = "position:fixed;left:0;top:0;opacity:0";
+    document.body.append(field);
+    let copied = false;
+    try {
+      field.select();
+      copied = document.execCommand("copy");
+    } catch {
+      // Offer manual copying if the browser blocks scripted copying.
+    } finally {
+      field.remove();
+      button.focus();
+    }
+    if (!copied) {
+      window.prompt("共有パスをコピーしてください", path);
+      return;
+    }
+  }
+  toast("共有パスをコピーしました");
+}
+
 document.addEventListener("click", (event) => {
+  const copyButton = event.target.closest("#docContent button[data-share-path]");
+  if (copyButton) {
+    copySharedPath(copyButton);
+    return;
+  }
   const docButton = event.target.closest("[data-doc-id]");
   if (docButton) {
     event.preventDefault();
