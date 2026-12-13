@@ -11,7 +11,7 @@ const views = ["#welcome", "#searchView", "#docView"];
 const SIDEBAR_DEFAULT_WIDTH = 292;
 const SIDEBAR_MIN_WIDTH = 220;
 const SIDEBAR_MAX_WIDTH = 520;
-const RENDERER_CACHE_VERSION = "2";
+const RENDERER_CACHE_VERSION = "3";
 const projectNameCollator = new Intl.Collator("ja", { numeric: true });
 
 function setSidebarWidth(width, persist = true) {
@@ -110,6 +110,10 @@ function localFileUrl(path) {
   return "";
 }
 
+function decodeUrlComponent(value) {
+  try { return decodeURIComponent(value); } catch { return value; }
+}
+
 function resolveLink(url, doc) {
   url = DocsMarkdownLinks.decodeHtmlReferences(url);
   if (url === "") return { href: "", external: false };
@@ -126,12 +130,15 @@ function resolveLink(url, doc) {
       return { href: "#", external: false, blocked: true };
     }
   }
-  const [pathWithQuery, anchor = ""] = url.split("#", 2);
+  const anchorAt = url.indexOf("#");
+  const pathWithQuery = anchorAt < 0 ? url : url.slice(0, anchorAt);
+  const anchor = anchorAt < 0 ? "" : url.slice(anchorAt + 1);
+  const fragment = anchor ? `#${encodeURIComponent(decodeUrlComponent(anchor))}` : "";
   const indexedUrl = normalizedDocumentUrl(pathWithQuery, doc.webUrl);
   const linkedDocument = state.documentUrlIndex.get(indexedUrl);
   if (linkedDocument) {
     return {
-      href: `?doc=${encodeURIComponent(linkedDocument.id)}${anchor ? `#${encodeURIComponent(anchor)}` : ""}`,
+      href: `?doc=${encodeURIComponent(linkedDocument.id)}${fragment}`,
       docId: linkedDocument.id,
       external: false
     };
@@ -139,13 +146,12 @@ function resolveLink(url, doc) {
   if (/^https?:/i.test(url)) return { href: url, external: true };
 
   const [relativePath, query = ""] = pathWithQuery.split("?", 2);
-  let decodedPath = relativePath;
-  try { decodedPath = decodeURIComponent(relativePath); } catch {}
+  const decodedPath = decodeUrlComponent(relativePath);
   const base = doc.path.includes("/") ? doc.path.slice(0, doc.path.lastIndexOf("/") + 1) : "";
   const targetPath = normalizeRepoPath(base + decodedPath);
   const target = state.documentIndex.get(`${doc.projectPath}:${targetPath}`);
   if (target) {
-    return { href: `?doc=${encodeURIComponent(target.id)}${anchor ? `#${encodeURIComponent(anchor)}` : ""}`, docId: target.id, external: false };
+    return { href: `?doc=${encodeURIComponent(target.id)}${fragment}`, docId: target.id, external: false };
   }
 
   if (doc.webUrl) {
@@ -155,7 +161,7 @@ function resolveLink(url, doc) {
       const afterMarker = doc.webUrl.slice(markerAt + marker.length);
       const branch = afterMarker.split("/")[0];
       const encodedPath = targetPath.split("/").map(encodeURIComponent).join("/");
-      const suffix = `${query ? `?${query}` : ""}${anchor ? `#${encodeURIComponent(anchor)}` : ""}`;
+      const suffix = `${query ? `?${query}` : ""}${fragment}`;
       return { href: `${doc.webUrl.slice(0, markerAt)}${marker}${branch}/${encodedPath}${suffix}`, external: true };
     }
   }
@@ -174,8 +180,7 @@ function resolveImageUrl(url, doc) {
   if (url.startsWith("/uploads/")) return `${projectUrl}${url}`;
 
   const cleanUrl = url.split(/[?#]/, 1)[0];
-  let decodedPath = cleanUrl;
-  try { decodedPath = decodeURIComponent(cleanUrl); } catch {}
+  const decodedPath = decodeUrlComponent(cleanUrl);
   const base = doc.path.includes("/") ? doc.path.slice(0, doc.path.lastIndexOf("/") + 1) : "";
   const targetPath = normalizeRepoPath(base + decodedPath);
   const afterMarker = doc.webUrl.slice(markerAt + marker.length);
@@ -489,7 +494,7 @@ function highlightDocument(query) {
   }
 }
 
-async function openDoc(id, push = true, highlightQuery = "") {
+async function openDoc(id, push = true, highlightQuery = "", fragment = "") {
   try {
     const doc = await api(`/api/doc?id=${encodeURIComponent(id)}`);
     state.activeDoc = id;
@@ -508,10 +513,12 @@ async function openDoc(id, push = true, highlightQuery = "") {
     showView("#docView");
     if (push) {
       const queryPart = highlightQuery ? `&q=${encodeURIComponent(highlightQuery)}` : "";
-      history.pushState({ doc: id, query: highlightQuery }, "", `?doc=${encodeURIComponent(id)}${queryPart}`);
+      history.pushState({ doc: id, query: highlightQuery }, "", `?doc=${encodeURIComponent(id)}${queryPart}${fragment}`);
     }
     closeMenu();
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    const heading = fragment && document.getElementById(decodeUrlComponent(fragment.slice(1)));
+    if (heading && $("#docContent").contains(heading)) heading.scrollIntoView();
+    else window.scrollTo({ top: 0, behavior: "smooth" });
   } catch (error) { toast(error.message); }
 }
 
@@ -560,7 +567,7 @@ document.addEventListener("click", (event) => {
     const fromSearch = Boolean(docButton.closest("#results"));
     const fromDocument = Boolean(docButton.closest("#docContent"));
     const query = fromSearch ? state.query : fromDocument ? state.highlightQuery : "";
-    openDoc(docButton.dataset.docId, true, query);
+    openDoc(docButton.dataset.docId, true, query, fromDocument ? docButton.hash : "");
   }
   const quick = event.target.closest("[data-query]");
   if (quick) { $("#searchInput").value = quick.dataset.query; search(quick.dataset.query); }
@@ -595,7 +602,7 @@ function route(push = false) {
     const query = params.get("q") || "";
     state.query = query;
     $("#searchInput").value = query;
-    openDoc(params.get("doc"), push, query);
+    openDoc(params.get("doc"), push, query, location.hash);
   }
   else if (params.has("q")) { $("#searchInput").value = params.get("q"); search(params.get("q"), push); }
   else showHome();
