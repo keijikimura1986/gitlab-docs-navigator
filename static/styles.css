@@ -98,6 +98,8 @@ mark { padding: 1px 2px; background: #ffe49a; color: inherit; border-radius: 2px
 .markdown blockquote { margin-left: 0; padding: 10px 20px; border-left: 3px solid var(--accent); background: var(--accent-soft); color: #466056; }
 .markdown a { color: var(--accent); }
 .markdown a:hover { text-decoration-thickness: 2px; }
+.markdown .copy-share-path { padding: 2px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--white); color: var(--accent); font-size: 12px; cursor: pointer; white-space: nowrap; }
+.markdown .copy-share-path:hover { background: var(--accent-soft); }
 .markdown hr { margin: 2.2em 0; border: 0; border-top: 1px solid var(--line); }
 .markdown del { color: var(--muted); }
 .markdown .table-scroll { max-width: 100%; margin: 1.6em 0; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--white); }
