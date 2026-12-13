@@ -11,7 +11,7 @@ const views = ["#welcome", "#searchView", "#docView"];
 const SIDEBAR_DEFAULT_WIDTH = 292;
 const SIDEBAR_MIN_WIDTH = 220;
 const SIDEBAR_MAX_WIDTH = 520;
-const RENDERER_CACHE_VERSION = "3";
+const RENDERER_CACHE_VERSION = "4";
 const projectNameCollator = new Intl.Collator("ja", { numeric: true });
 
 function setSidebarWidth(width, persist = true) {
@@ -114,6 +114,19 @@ function decodeUrlComponent(value) {
   try { return decodeURIComponent(value); } catch { return value; }
 }
 
+function resolveFileLink(url) {
+  const file = new URL(url);
+  const [share, ...parts] = file.pathname.slice(1).split("/").map(decodeUrlComponent);
+  if (file.hostname && share && /\.(?:pdf|pptx?)$/i.test(parts.at(-1) || "")) {
+    const params = new URLSearchParams({
+      share: `${file.hostname}/${share}`,
+      path: parts.join("/"),
+    });
+    return { href: `/api/shared-file?${params}${file.hash}`, external: true };
+  }
+  return { href: file.href, external: true };
+}
+
 function resolveLink(url, doc) {
   url = DocsMarkdownLinks.decodeHtmlReferences(url);
   if (url === "") return { href: "", external: false };
@@ -122,10 +135,9 @@ function resolveLink(url, doc) {
   if (url.startsWith("#")) return { href: url, external: false };
   if (!doc) return { href: "#", external: false };
   const fileUrl = localFileUrl(url);
-  if (fileUrl) return { href: fileUrl, external: true };
-  if (/^file:\/\//i.test(url)) {
+  if (fileUrl || /^file:\/\//i.test(url)) {
     try {
-      return { href: new URL(url).href, external: true };
+      return resolveFileLink(fileUrl || url);
     } catch {
       return { href: "#", external: false, blocked: true };
     }

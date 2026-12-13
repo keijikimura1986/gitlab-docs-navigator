@@ -1,4 +1,5 @@
 import unittest
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -62,6 +63,46 @@ class ApiTests(unittest.TestCase):
         response = self.client.get("/docs")
         self.assertEqual(response.status_code, 200)
         self.assertIn("swagger-ui", response.text)
+
+    def test_serves_configured_pdf_and_powerpoint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ("会議 資料.pdf", "Slides.PPTX"):
+                (Path(directory) / name).write_bytes(b"sample file")
+            shares = json.dumps({"fileserver/documents": directory})
+            with patch.dict(os.environ, {"DOC_SMB_SHARES": shares}):
+                params = {"share": "FileServer/Documents", "path": "会議 資料.pdf"}
+                response = self.client.get("/api/shared-file", params=params)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.content, b"sample file")
+                self.assertEqual(response.headers["content-type"], "application/pdf")
+                self.assertTrue(response.headers["content-disposition"].startswith("inline;"))
+                self.assertEqual(response.headers["cache-control"], "no-store")
+                response = self.client.get("/api/shared-file", params=params, headers={"Range": "bytes=0-5"})
+                self.assertEqual(response.status_code, 206)
+                self.assertEqual(response.content, b"sample")
+
+                params["path"] = "Slides.PPTX"
+                response = self.client.head("/api/shared-file", params=params)
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.headers["content-disposition"].startswith("attachment;"))
+
+    def test_blocks_paths_outside_the_configured_share_and_other_file_types(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "documents"
+            root.mkdir()
+            (root / "private.txt").write_text("private")
+            (Path(directory) / "outside.pdf").write_bytes(b"outside")
+            shares = json.dumps({"fileserver/documents": str(root)})
+            with patch.dict(os.environ, {"DOC_SMB_SHARES": shares}):
+                for share, path in (
+                    ("other/documents", "outside.pdf"),
+                    ("fileserver/documents", "../outside.pdf"),
+                    ("fileserver/documents", r"..\outside.pdf"),
+                    ("fileserver/documents", "private.txt"),
+                ):
+                    with self.subTest(share=share, path=path):
+                        response = self.client.get("/api/shared-file", params={"share": share, "path": path})
+                        self.assertEqual(response.status_code, 404)
 
 
 class TextTests(unittest.TestCase):

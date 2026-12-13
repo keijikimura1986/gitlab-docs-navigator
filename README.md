@@ -52,6 +52,27 @@ python -m unittest discover -s tests
 node --test tests/test_markdown_links.js
 ```
 
+## SMB 共有の PDF・PowerPoint
+
+Markdown の `file://fileserver/documents/report.pdf` や UNC パス
+`\\fileserver\documents\slides.pptx` を開くと、ナビゲーターが共有からファイルを読み取って配信します。
+PDF はブラウザ内表示、`.ppt` と `.pptx` はダウンロードとして返します。
+名前に空白がある場合は `[資料](<file://fileserver/documents/会議 資料.pdf>)` の形式も使えます。
+
+サーバーの `.env` または環境変数で、リンクに書かれる小文字の `サーバー名/共有名` を配信元の絶対パスに割り当てます。
+
+```dotenv
+# Linux・OpenShift の例。共有をこのディレクトリに読み取り専用でマウントする
+DOC_SMB_SHARES={"fileserver/documents":"/mnt/documents"}
+# Windows の例。JSON ではバックスラッシュをエスケープする
+# DOC_SMB_SHARES={"fileserver/documents":"\\\\fileserver\\documents"}
+```
+
+サーバープロセスに読み取り権限を付与してください。OpenShift では Pod からマウント先を読み取れるようにします。
+本番の HTTPS はナビゲーターの既存の Route やリバースプロキシで終端できます。
+配信 API は利用者ごとの閲覧権限を確認しないため、ナビゲーターにアクセスできる全員に公開できる共有だけを登録してください。
+共有の内容を変更できるユーザーも信頼できる管理者・運用担当者に限定してください。設定が空の場合、配信 API は 404 を返します。
+
 ## Azure Red Hat OpenShift
 
 ARO 用のコンテナ定義とマニフェストは、`Dockerfile` と

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import hashlib
+import ntpath
 import os
 import re
+import stat
 import threading
 import time
 import unicodedata
@@ -14,16 +16,22 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 import uvicorn
-from fastapi import FastAPI, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 ROOT = Path(__file__).resolve().parent
 STATIC_DIR = ROOT / "static"
+SHARED_FILE_TYPES = {
+    ".pdf": "application/pdf",
+    ".ppt": "application/vnd.ms-powerpoint",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+}
+is_reserved_windows_path = getattr(ntpath, "isreserved", lambda part: PureWindowsPath(part).is_reserved())
 
 
 def load_dotenv(path: Path = ROOT / ".env") -> None:
@@ -499,6 +507,49 @@ def search(q: str = Query(default="")) -> dict[str, Any]:
 def refresh(branch: str = Query(default="main", pattern="^(main|draft)$")) -> dict[str, Any]:
     STORE.load(force=True, branch=branch)
     return STORE.tree()
+
+
+@app.api_route("/api/shared-file", methods=["GET", "HEAD"])
+def shared_file(share: str, path: str) -> FileResponse:
+    shares = json.loads(os.getenv("DOC_SMB_SHARES", "{}"))
+    location = shares.get(share.lower())
+    parts = path.split("/")
+    extension = Path(parts[-1]).suffix.lower()
+    if (
+        not location
+        or extension not in SHARED_FILE_TYPES
+        or any(
+            not part
+            or part.endswith((".", " "))
+            or re.search(r'[\\:<>"|?*\x00-\x1f\x7f]', part)
+            or is_reserved_windows_path(part)
+            for part in parts
+        )
+    ):
+        raise HTTPException(status_code=404, detail="Shared file not found")
+
+    try:
+        root = Path(location)
+        if not root.is_absolute():
+            raise ValueError("Expected an absolute share path")
+        root = root.resolve(strict=True)
+        file = root.joinpath(*parts).resolve(strict=True)
+        if not file.is_relative_to(root) or file.suffix.lower() != extension:
+            raise ValueError("File outside the configured share or unexpected file type")
+        file_stat = file.stat()
+        if not stat.S_ISREG(file_stat.st_mode):
+            raise ValueError("Expected a regular file")
+    except (OSError, RuntimeError, ValueError):
+        raise HTTPException(status_code=404, detail="Shared file not found") from None
+
+    return FileResponse(
+        file,
+        stat_result=file_stat,
+        media_type=SHARED_FILE_TYPES[extension],
+        filename=parts[-1],
+        content_disposition_type="inline" if extension == ".pdf" else "attachment",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
 
 
 @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
